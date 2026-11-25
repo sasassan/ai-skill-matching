@@ -7,6 +7,7 @@ import {
   getCraftsmanById,
   getUserById,
 } from "./demo-data"
+import { isDemoMode } from "./env"
 
 const MODEL = "gpt-4o-mini"
 
@@ -14,6 +15,18 @@ function getClient(): OpenAI | null {
   const key = process.env.OPENAI_API_KEY
   if (!key) return null
   return new OpenAI({ apiKey: key })
+}
+
+/**
+ * OPENAI_API_KEY未設定時のフォールバック挙動を判定する。
+ * デモモードではデモ結果へのフォールバックを許容するが、
+ * 実運用モードでは設定不備を隠蔽せず安全側（エラー）で停止する。
+ */
+function assertAiFallbackAllowed(feature: string): void {
+  if (isDemoMode()) return
+  throw new Error(
+    `AI機能（${feature}）が利用できません。OPENAI_API_KEYが設定されていません。管理者に連絡してください。`
+  )
 }
 
 export interface StructuredRequest {
@@ -29,7 +42,10 @@ export interface StructuredRequest {
 
 export async function structureRequest(input: string): Promise<StructuredRequest> {
   const client = getClient()
-  if (!client) return demoStructureRequest(input)
+  if (!client) {
+    assertAiFallbackAllowed("案件の構造化")
+    return demoStructureRequest(input)
+  }
 
   const system =
     "あなたは日本の職人・技能マッチングプラットフォームのAIアシスタントです。" +
@@ -97,7 +113,10 @@ export async function generateSpecification(
   structured: StructuredRequest
 ): Promise<string> {
   const client = getClient()
-  if (!client) return demoGenerateSpecification(input, structured)
+  if (!client) {
+    assertAiFallbackAllowed("仕様書生成")
+    return demoGenerateSpecification(input, structured)
+  }
 
   const system =
     "あなたは日本の職人・技能マッチングプラットフォームのAIアシスタントです。" +
@@ -189,7 +208,10 @@ export async function scoreMatching(
     .filter(Boolean) as { id: string; profile: CraftsmanProfile; user: { name: string } }[]
 
   const client = getClient()
-  if (!client) return demoScoreMatching(spec, profiles)
+  if (!client) {
+    assertAiFallbackAllowed("マッチングスコアリング")
+    return demoScoreMatching(spec, profiles)
+  }
 
   const system =
     "あなたは日本の職人・技能マッチングプラットフォームのAIマッチングエンジンです。" +
