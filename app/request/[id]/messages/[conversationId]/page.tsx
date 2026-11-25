@@ -79,6 +79,7 @@ export default async function ConversationPage({
         isRequester ? craftsman?.userAvatar ?? null : requesterProfile?.avatar_url ?? null
       }
       initialMessages={initialMessages}
+      isCraftsman={isCraftsman}
     />
   )
 }

@@ -11,6 +11,7 @@ import {
   CheckCheck,
   FileImage,
   FileText,
+  FilePlus,
   X,
   Loader2,
 } from "lucide-react"
@@ -51,6 +52,7 @@ export function ChatClient({
   counterpartName,
   counterpartAvatar,
   initialMessages,
+  isCraftsman = false,
 }: {
   conversationId: string
   requestId: string
@@ -59,6 +61,7 @@ export function ChatClient({
   counterpartName: string
   counterpartAvatar: string | null
   initialMessages: DbMessage[]
+  isCraftsman?: boolean
 }) {
   const [messages, setMessages] = useState<DbMessage[]>(initialMessages)
   const [text, setText] = useState("")
@@ -224,12 +227,21 @@ export function ChatClient({
             <h1 className="font-serif text-xl font-bold md:text-2xl">{counterpartName}</h1>
           </div>
         </div>
-        <Button variant="outline" size="sm" asChild className="shrink-0 gap-1.5">
-          <Link href={`/request/${requestId}/estimates`}>
-            <FileText className="h-4 w-4" />
-            見積もり
-          </Link>
-        </Button>
+        {isCraftsman ? (
+          <Button variant="outline" size="sm" asChild className="shrink-0 gap-1.5">
+            <Link href={`/craftsman/estimates/new?requestId=${requestId}&conversationId=${conversationId}`}>
+              <FilePlus className="h-4 w-4" />
+              見積書を作成
+            </Link>
+          </Button>
+        ) : (
+          <Button variant="outline" size="sm" asChild className="shrink-0 gap-1.5">
+            <Link href={`/request/${requestId}/estimates`}>
+              <FileText className="h-4 w-4" />
+              見積もり
+            </Link>
+          </Button>
+        )}
       </div>
 
       <Card className="rounded-2xl">

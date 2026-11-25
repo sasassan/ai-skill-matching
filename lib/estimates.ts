@@ -4,7 +4,13 @@ import { revalidatePath } from "next/cache"
 
 import { createServerSupabaseClient } from "@/lib/supabase-server"
 import { getServerProfile } from "@/lib/supabase-server"
-import type { DbEstimate, DbEstimateItem, DbTransaction, TransactionStatus } from "@/lib/types"
+import type {
+  DbEstimate,
+  DbEstimateItem,
+  DbTransaction,
+  TransactionStatus,
+  TransactionViewerRole,
+} from "@/lib/types"
 
 export interface EstimateItemInput {
   name: string
@@ -275,10 +281,42 @@ export async function listMyTransactions(): Promise<DbTransaction[]> {
   return ((data ?? []) as unknown as TransactionRow[]).map(mapTransactionRow)
 }
 
-const ALLOWED_TRANSITIONS: Record<string, { requester: TransactionStatus[]; craftsman: TransactionStatus[] }> = {
+const ALLOWED_TRANSITIONS: Record<
+  string,
+  { requester: TransactionStatus[]; craftsman: TransactionStatus[] }
+> = {
   contracted: { requester: [], craftsman: ["in_progress"] },
   in_progress: { requester: [], craftsman: ["delivered"] },
   delivered: { requester: ["completed"], craftsman: [] },
+}
+
+/**
+ * ログイン中ユーザーが指定の取引において依頼者・職人どちらの立場かを判定する。
+ * どちらでもない（権限なし）場合は "none" を返す。
+ */
+export async function getTransactionViewerRole(
+  transactionId: string
+): Promise<TransactionViewerRole> {
+  const profile = await getServerProfile()
+  if (!profile) return "none"
+
+  const supabase = await createServerSupabaseClient()
+  const { data: tx, error } = await supabase
+    .from("transactions")
+    .select("id, requests(requester_id), craftsman_profiles(user_id)")
+    .eq("id", transactionId)
+    .maybeSingle()
+
+  if (error || !tx) return "none"
+
+  const requesterId = (tx as unknown as { requests: { requester_id: string } }).requests
+    ?.requester_id
+  const craftsmanUserId = (tx as unknown as { craftsman_profiles: { user_id: string } })
+    .craftsman_profiles?.user_id
+
+  if (requesterId === profile.id) return "requester"
+  if (craftsmanUserId === profile.id) return "craftsman"
+  return "none"
 }
 
 /**

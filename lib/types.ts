@@ -145,6 +145,9 @@ export interface DbEstimate {
 
 export type TransactionStatus = "contracted" | "in_progress" | "delivered" | "completed"
 
+/** ログイン中ユーザーが取引において依頼者・職人どちらの立場かを表す。権限がない場合は "none"。 */
+export type TransactionViewerRole = "requester" | "craftsman" | "none"
+
 export interface DbTransaction {
   id: string
   requestId: string

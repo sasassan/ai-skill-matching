@@ -236,7 +236,6 @@ export default function NewRequestPage() {
     return () => {
       cancelled = true
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [canPersist])
 
   // 入力の度にdebounceで下書き保存（ログイン済み=DB、未ログイン=localStorage）

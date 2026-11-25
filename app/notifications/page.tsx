@@ -33,9 +33,200 @@ import { reverseMatch, type ReverseMatchRecommendation } from "@/lib/ai"
 import { notificationStyles } from "@/lib/notifications"
 import { useNotifications } from "@/hooks/use-notifications"
 import { formatDate } from "@/lib/utils"
+import { isDemoMode } from "@/lib/env"
+import { buildNotificationLink, type DbNotification } from "@/lib/types"
 
 export default function NotificationsPage() {
+  const demoMode = isDemoMode()
   const { items, unreadCount, markRead, markAllRead } = useNotifications()
+
+  if (demoMode) {
+    return (
+      <DemoNotificationsPage
+        items={items as Notification[]}
+        unreadCount={unreadCount}
+        markRead={markRead}
+        markAllRead={markAllRead}
+      />
+    )
+  }
+
+  return (
+    <RealNotificationsPage
+      items={items as DbNotification[]}
+      unreadCount={unreadCount}
+      markRead={markRead}
+      markAllRead={markAllRead}
+    />
+  )
+}
+
+function RealNotificationsPage({
+  items,
+  unreadCount,
+  markRead,
+  markAllRead,
+}: {
+  items: DbNotification[]
+  unreadCount: number
+  markRead: (id: string) => void
+  markAllRead: () => void
+}) {
+  const unreadItems = useMemo(() => items.filter((n) => !n.read), [items])
+
+  return (
+    <div className="container mx-auto px-4 py-8 md:py-10">
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-4 md:mb-8">
+        <div className="flex items-center gap-3">
+          <h1 className="font-serif text-xl font-bold md:text-2xl">通知一覧</h1>
+          {unreadCount > 0 && <Badge variant="default">未読 {unreadCount}件</Badge>}
+        </div>
+        {unreadCount > 0 && (
+          <Button variant="outline" size="sm" onClick={markAllRead}>
+            <Check className="mr-1 h-4 w-4" />
+            すべて既読にする
+          </Button>
+        )}
+      </div>
+
+      <Tabs defaultValue="all" className="space-y-6">
+        <TabsList className="h-auto w-full flex-wrap justify-start rounded-xl">
+          <TabsTrigger value="all" className="gap-1">
+            <Bell className="h-4 w-4" />
+            すべて
+            <Badge variant="secondary" className="ml-1 text-xs">{items.length}</Badge>
+          </TabsTrigger>
+          <TabsTrigger value="unread" className="gap-1">
+            <Mail className="h-4 w-4" />
+            未読
+            {unreadCount > 0 && (
+              <Badge variant="default" className="ml-1 text-xs">{unreadCount}</Badge>
+            )}
+          </TabsTrigger>
+        </TabsList>
+
+        <TabsContent value="all">
+          <RealNotificationList items={items} emptyText="通知はありません。" onMarkRead={markRead} />
+        </TabsContent>
+
+        <TabsContent value="unread">
+          <RealNotificationList
+            items={unreadItems}
+            emptyText="未読の通知はありません。"
+            onMarkRead={markRead}
+          />
+        </TabsContent>
+      </Tabs>
+    </div>
+  )
+}
+
+function RealNotificationList({
+  items,
+  emptyText,
+  onMarkRead,
+}: {
+  items: DbNotification[]
+  emptyText: string
+  onMarkRead: (id: string) => void
+}) {
+  if (items.length === 0) {
+    return (
+      <Card className="rounded-xl">
+        <CardContent className="flex flex-col items-center py-12 text-center">
+          <Bell className="h-10 w-10 text-muted-foreground" />
+          <p className="mt-4 text-muted-foreground">{emptyText}</p>
+        </CardContent>
+      </Card>
+    )
+  }
+
+  return (
+    <div className="space-y-3">
+      {items.map((item) => {
+        const style = notificationStyles[toNotificationType(item.type)]
+        const Icon = style.icon
+        const href = buildNotificationLink(item)
+
+        const content = (
+          <>
+            <div className="flex flex-1 items-start gap-3">
+              <div
+                className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full border ${style.bg} ${style.color} ${style.border}`}
+              >
+                <Icon className="h-5 w-5" />
+              </div>
+              <div className="flex-1">
+                <div className="mb-1 flex flex-wrap items-center gap-2">
+                  <CardTitle className="font-serif text-base">{item.title}</CardTitle>
+                  {!item.read && <Badge variant="default" className="text-xs">新着</Badge>}
+                </div>
+                <p className="text-sm text-muted-foreground">{item.body}</p>
+                <p className="mt-2 text-xs text-muted-foreground">{formatDate(item.createdAt)}</p>
+              </div>
+            </div>
+            {!item.read && (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={(e) => {
+                  e.preventDefault()
+                  e.stopPropagation()
+                  onMarkRead(item.id)
+                }}
+              >
+                既読にする
+              </Button>
+            )}
+          </>
+        )
+
+        return (
+          <Card
+            key={item.id}
+            className={`rounded-xl transition-opacity ${item.read ? "opacity-70" : ""}`}
+          >
+            {href ? (
+              <Link
+                href={href}
+                onClick={() => {
+                  if (!item.read) onMarkRead(item.id)
+                }}
+                className="block"
+              >
+                <CardHeader className="flex-row items-start justify-between gap-4">
+                  {content}
+                </CardHeader>
+              </Link>
+            ) : (
+              <CardHeader className="flex-row items-start justify-between gap-4">
+                {content}
+              </CardHeader>
+            )}
+          </Card>
+        )
+      })}
+    </div>
+  )
+}
+
+/** DbNotification.type（自由文字列）をnotificationStylesのキーへ安全にマッピングする。 */
+function toNotificationType(type: string): keyof typeof notificationStyles {
+  if (type in notificationStyles) return type as keyof typeof notificationStyles
+  return "system"
+}
+
+function DemoNotificationsPage({
+  items,
+  unreadCount,
+  markRead,
+  markAllRead,
+}: {
+  items: Notification[]
+  unreadCount: number
+  markRead: (id: string) => void
+  markAllRead: () => void
+}) {
   const [recommendations, setRecommendations] = useState<ReverseMatchRecommendation[]>([])
   const [loadingRecs, setLoadingRecs] = useState(true)
 
