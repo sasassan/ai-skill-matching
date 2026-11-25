@@ -56,6 +56,97 @@ export async function listCraftsmanProfiles(): Promise<CraftsmanProfile[]> {
   return ((data ?? []) as unknown as CraftsmanRow[]).map(mapRowToProfile)
 }
 
+/** craftsman_profiles.id を指定して複数の職人プロフィールをまとめて取得する（マッチング候補表示用）。 */
+export async function listCraftsmanProfilesByIds(
+  craftsmanIds: string[]
+): Promise<CraftsmanProfile[]> {
+  if (craftsmanIds.length === 0) return []
+
+  const supabase = await createServerSupabaseClient()
+  const { data, error } = await supabase
+    .from("craftsman_profiles")
+    .select(
+      "id, user_id, bio, location, service_areas, equipment, special_skills, rating, review_count, completed_orders, hourly_rate, craftsman_skills(skills(id, name, category))"
+    )
+    .in("id", craftsmanIds)
+
+  if (error) throw new Error(`職人プロフィールの取得に失敗しました: ${error.message}`)
+  return ((data ?? []) as unknown as CraftsmanRow[]).map(mapRowToProfile)
+}
+
+export interface CraftsmanProfileWithUser extends CraftsmanProfile {
+  userName: string
+  userAvatar: string | null
+}
+
+interface CraftsmanWithUserRow extends CraftsmanRow {
+  profiles: { name: string | null; avatar_url: string | null } | null
+}
+
+/**
+ * craftsman_profiles.id を指定して、profilesの表示名・アバターを含めた職人情報を取得する。
+ * マッチング候補カードや会話一覧の表示に使う。
+ */
+export async function listCraftsmanProfilesWithUserByIds(
+  craftsmanIds: string[]
+): Promise<CraftsmanProfileWithUser[]> {
+  if (craftsmanIds.length === 0) return []
+
+  const supabase = await createServerSupabaseClient()
+  const { data, error } = await supabase
+    .from("craftsman_profiles")
+    .select(
+      "id, user_id, bio, location, service_areas, equipment, special_skills, rating, review_count, completed_orders, hourly_rate, craftsman_skills(skills(id, name, category)), profiles(name, avatar_url)"
+    )
+    .in("id", craftsmanIds)
+
+  if (error) throw new Error(`職人プロフィールの取得に失敗しました: ${error.message}`)
+
+  return ((data ?? []) as unknown as CraftsmanWithUserRow[]).map((row) => ({
+    ...mapRowToProfile(row),
+    userName: row.profiles?.name ?? "職人",
+    userAvatar: row.profiles?.avatar_url ?? null,
+  }))
+}
+
+/** 単一のcraftsman_profiles.idから、profilesの表示名・アバターを含めた職人情報を取得する。 */
+export async function getCraftsmanProfileWithUserById(
+  craftsmanId: string
+): Promise<CraftsmanProfileWithUser | null> {
+  const results = await listCraftsmanProfilesWithUserByIds([craftsmanId])
+  return results[0] ?? null
+}
+
+/** 単一の職人プロフィールをcraftsman_profiles.idから取得する。見つからない場合はnull。 */
+export async function getCraftsmanProfileById(
+  craftsmanId: string
+): Promise<CraftsmanProfile | null> {
+  const supabase = await createServerSupabaseClient()
+  const { data, error } = await supabase
+    .from("craftsman_profiles")
+    .select(
+      "id, user_id, bio, location, service_areas, equipment, special_skills, rating, review_count, completed_orders, hourly_rate, craftsman_skills(skills(id, name, category))"
+    )
+    .eq("id", craftsmanId)
+    .maybeSingle()
+
+  if (error) throw new Error(`職人プロフィールの取得に失敗しました: ${error.message}`)
+  return data ? mapRowToProfile(data as unknown as CraftsmanRow) : null
+}
+
+/** ログイン中ユーザー（auth uid）に紐づくcraftsman_profiles.idを取得する。職人プロフィール未登録ならnull。 */
+export async function getCraftsmanProfileIdForUser(userId: string): Promise<string | null> {
+  const supabase = await createServerSupabaseClient()
+  const { data, error } = await supabase
+    .from("craftsman_profiles")
+    .select("id")
+    .eq("user_id", userId)
+    .maybeSingle()
+
+  if (error) throw new Error(`職人プロフィールの取得に失敗しました: ${error.message}`)
+  return data ? (data.id as string) : null
+}
+
 /**
  * マッチング候補の簡易フィルタ:
  * ① 必要技能が1つ以上合致 かつ ② 依頼の対応エリアがservice_areasに含まれる職人を対象とする。

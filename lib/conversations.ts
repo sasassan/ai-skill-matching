@@ -188,3 +188,103 @@ export async function createChatAttachmentUploadUrl(
 
   return { path, signedUrl: data.signedUrl, token: data.token }
 }
+
+export interface ConversationSummary {
+  conversation: DbConversation
+  requestTitle: string
+  requestStatus: string
+  lastMessage: { text: string; createdAt: string; senderId: string } | null
+  unreadCount: number
+}
+
+interface ConversationForCraftsmanRow {
+  id: string
+  request_id: string
+  craftsman_id: string
+  created_at: string
+  requests: { title: string; status: string } | null
+}
+
+/**
+ * ログイン中職人（craftsman_profiles.id）に紐づく会話一覧を、
+ * 依頼タイトル・最新メッセージ・未読数つきで取得する。
+ */
+export async function listConversationsForCraftsman(
+  craftsmanId: string
+): Promise<ConversationSummary[]> {
+  const profile = await getServerProfile()
+  if (!profile) throw new Error("ログインが必要です")
+
+  const supabase = await createServerSupabaseClient()
+  const { data, error } = await supabase
+    .from("conversations")
+    .select("id, request_id, craftsman_id, created_at, requests(title, status)")
+    .eq("craftsman_id", craftsmanId)
+    .order("created_at", { ascending: false })
+
+  if (error) throw new Error(`会話一覧の取得に失敗しました: ${error.message}`)
+
+  const rows = (data ?? []) as unknown as ConversationForCraftsmanRow[]
+
+  const summaries: ConversationSummary[] = []
+  for (const row of rows) {
+    const { data: lastMessages } = await supabase
+      .from("messages")
+      .select("text, created_at, sender_id")
+      .eq("conversation_id", row.id)
+      .order("created_at", { ascending: false })
+      .limit(1)
+
+    const { count } = await supabase
+      .from("messages")
+      .select("id", { count: "exact", head: true })
+      .eq("conversation_id", row.id)
+      .neq("sender_id", profile.id)
+      .is("read_at", null)
+
+    const last = lastMessages?.[0]
+
+    summaries.push({
+      conversation: {
+        id: row.id,
+        requestId: row.request_id,
+        craftsmanId: row.craftsman_id,
+        createdAt: row.created_at,
+      },
+      requestTitle: row.requests?.title ?? "依頼",
+      requestStatus: row.requests?.status ?? "matching",
+      lastMessage: last
+        ? { text: last.text as string, createdAt: last.created_at as string, senderId: last.sender_id as string }
+        : null,
+      unreadCount: count ?? 0,
+    })
+  }
+
+  return summaries
+}
+
+interface ConversationForRequestRow {
+  id: string
+  request_id: string
+  craftsman_id: string
+  created_at: string
+}
+
+/** 案件に紐づく、開始済みの会話一覧を取得する（依頼者の「会話を選ぶ」一覧用）。 */
+export async function listConversationsForRequest(requestId: string): Promise<DbConversation[]> {
+  const supabase = await createServerSupabaseClient()
+  const { data, error } = await supabase
+    .from("conversations")
+    .select("id, request_id, craftsman_id, created_at")
+    .eq("request_id", requestId)
+    .order("created_at", { ascending: false })
+
+  if (error) throw new Error(`会話一覧の取得に失敗しました: ${error.message}`)
+
+  return ((data ?? []) as unknown as ConversationForRequestRow[]).map((row) => ({
+    id: row.id,
+    requestId: row.request_id,
+    craftsmanId: row.craftsman_id,
+    createdAt: row.created_at,
+  }))
+}
