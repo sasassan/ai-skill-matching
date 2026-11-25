@@ -10,6 +10,7 @@ import {
   Lock,
   CheckCircle,
   Building2,
+  AlertTriangle,
 } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
@@ -20,8 +21,6 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card"
-import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
 import { Badge } from "@/components/ui/badge"
 import { Separator } from "@/components/ui/separator"
 import {
@@ -93,7 +92,7 @@ export function PaymentClient({
 
       setLoading(false)
       setStep("done")
-      toast.success("支払いが完了しました。エスクローで保留されています。")
+      toast.success("模擬決済が完了しました（実際の請求は発生していません）。")
     }, 1500)
   }
 
@@ -110,7 +109,17 @@ export function PaymentClient({
 
       <div className="mb-8">
         <p className="text-sm text-muted-foreground">{request?.title}</p>
-        <h1 className="font-serif text-2xl font-bold">エスクロー決済</h1>
+        <h1 className="font-serif text-2xl font-bold">エスクロー決済（模擬）</h1>
+      </div>
+
+      <div className="mb-6 flex items-start gap-3 rounded-xl border border-amber-300 bg-amber-50 p-4 text-amber-900">
+        <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0" />
+        <div className="text-sm">
+          <p className="font-medium">これはデモ環境の模擬決済です</p>
+          <p className="mt-1 text-amber-800">
+            カード情報の入力欄はありません。実際の請求・カード情報の送信は一切発生しません。
+          </p>
+        </div>
       </div>
 
       {step === "form" && (
@@ -119,10 +128,10 @@ export function PaymentClient({
             <CardHeader>
               <div className="flex items-center gap-2">
                 <Shield className="h-5 w-5 text-primary" />
-                <CardTitle className="font-serif">安全なエスクロー支払い</CardTitle>
+                <CardTitle className="font-serif">模擬エスクロー支払い</CardTitle>
               </div>
               <CardDescription>
-                依頼者が支払い → エスクローで保留 → 検収後に技能者へ支払い
+                依頼者が支払い → エスクローで保留 → 検収後に技能者へ支払い（デモのため実処理は行われません）
               </CardDescription>
             </CardHeader>            <CardContent className="space-y-4">
               <div className="rounded-xl bg-muted p-4">
@@ -136,39 +145,10 @@ export function PaymentClient({
                 </div>
               </div>
 
-              <div className="space-y-3">
-                <div className="space-y-1">
-                  <Label htmlFor="cardNumber">カード番号</Label>
-                  <div className="relative">
-                    <CreditCard className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-                    <Input
-                      id="cardNumber"
-                      placeholder="0000 0000 0000 0000"
-                      className="rounded-xl pl-10"
-                    />
-                  </div>
-                </div>
-                <div className="grid grid-cols-2 gap-3">
-                  <div className="space-y-1">
-                    <Label htmlFor="expiry">有効期限</Label>
-                    <Input
-                      id="expiry"
-                      placeholder="MM / YY"
-                      className="rounded-xl"
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <Label htmlFor="cvc">CVC</Label>
-                    <div className="relative">
-                      <Lock className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-                      <Input
-                        id="cvc"
-                        placeholder="123"
-                        className="rounded-xl pl-10"
-                      />
-                    </div>
-                  </div>
-                </div>
+              <div className="rounded-xl border border-dashed p-4 text-sm text-muted-foreground">
+                <p>
+                  本番環境では、ここにStripe等の安全な決済フォームが表示されます。カード番号・有効期限・CVCをこのサイトが直接受け取ることはありません。
+                </p>
               </div>
 
               <div className="rounded-xl border p-4">
@@ -189,7 +169,7 @@ export function PaymentClient({
 
               <Button type="submit" className="w-full gap-2">
                 <Lock className="h-4 w-4" />
-                支払い確認へ進む
+                模擬支払い確認へ進む
               </Button>
             </CardContent>
           </Card>
@@ -199,7 +179,7 @@ export function PaymentClient({
       {step === "confirm" && (
         <Card className="rounded-2xl">
           <CardHeader>
-            <CardTitle className="font-serif">支払い内容の確認</CardTitle>
+            <CardTitle className="font-serif">模擬支払い内容の確認</CardTitle>
           </CardHeader>
           <CardContent className="space-y-4">
             <div className="rounded-xl bg-muted p-4 text-sm">
@@ -232,13 +212,13 @@ export function PaymentClient({
               </Button>
               <Button className="flex-1 gap-2" onClick={handlePay} disabled={loading}>
                 <CreditCard className="h-4 w-4" />
-                {loading ? "処理中..." : "支払う"}
+                {loading ? "処理中..." : "模擬決済を実行する（請求なし）"}
               </Button>
             </div>
             {!stripeConnectEnabled && (
               <Badge variant="outline" className="gap-1">
                 <Building2 className="h-3.5 w-3.5" />
-                Stripe Connect連携はstubです
+                実決済・Stripe連携は未実装です（請求は発生しません）
               </Badge>
             )}
           </CardContent>
@@ -251,9 +231,9 @@ export function PaymentClient({
             <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-primary/10">
               <CheckCircle className="h-8 w-8 text-primary" />
             </div>
-            <h2 className="mt-4 font-serif text-xl font-bold">支払いが完了しました</h2>
+            <h2 className="mt-4 font-serif text-xl font-bold">模擬決済が完了しました</h2>
             <p className="mt-2 text-sm text-muted-foreground">
-              支払いはエスクローで保留されています。検収後に技能者へ支払われます。
+              これはデモ環境の模擬決済です。実際の請求・送金は発生していません。画面上はエスクローで保留中として表示されます。
             </p>
             <Button className="mt-6" asChild>
               <Link href={`/transactions/${transactionId}`}>取引詳細へ</Link>

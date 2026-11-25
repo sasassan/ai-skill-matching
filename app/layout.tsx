@@ -7,7 +7,9 @@ import { Toaster } from "@/components/ui/sonner"
 import { SessionProvider } from "@/components/session-provider"
 import { SiteHeader } from "@/components/site-header"
 import { SiteFooter } from "@/components/site-footer"
+import { DemoModeBanner } from "@/components/demo-mode-banner"
 import { cn } from "@/lib/utils"
+import { isDemoMode } from "@/lib/env"
 
 const notoSans = Noto_Sans_JP({
   subsets: ["latin"],
@@ -69,6 +71,7 @@ export default function RootLayout({
         <ThemeProvider attribute="class" defaultTheme="light" enableSystem={false}>
           <SessionProvider>
             <div className="flex min-h-svh flex-col">
+              {isDemoMode() && <DemoModeBanner />}
               <SiteHeader />
               <main className="flex-1">{children}</main>
               <SiteFooter />

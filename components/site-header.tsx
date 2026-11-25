@@ -38,7 +38,7 @@ const adminLinks = [
 ]
 
 export function SiteHeader() {
-  const { user, role, switchRole, logout } = useSession()
+  const { user, role, switchRole, logout, demoMode } = useSession()
   const pathname = usePathname()
   const { unreadCount } = useNotifications()
 
@@ -89,16 +89,20 @@ export function SiteHeader() {
               }
             />
             <DropdownMenuContent align="end" className="w-48">
-              <DropdownMenuItem onClick={() => switchRole("requester")}>
-                依頼者としてプレビュー
-              </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => switchRole("craftsman")}>
-                技能者としてプレビュー
-              </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => switchRole("admin")}>
-                管理者としてプレビュー
-              </DropdownMenuItem>
-              <DropdownMenuSeparator />
+              {demoMode && (
+                <>
+                  <DropdownMenuItem onClick={() => switchRole("requester")}>
+                    依頼者としてプレビュー
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onClick={() => switchRole("craftsman")}>
+                    技能者としてプレビュー
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onClick={() => switchRole("admin")}>
+                    管理者としてプレビュー
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                </>
+              )}
               <DropdownMenuItem onClick={logout}>
                 <LogOut className="mr-2 h-4 w-4" />
                 ログアウト
@@ -148,24 +152,28 @@ export function SiteHeader() {
                     </span>
                   )}
                 </Link>
-                <button
-                  onClick={() => switchRole("requester")}
-                  className="rounded-md px-2 py-3 text-left text-sm text-muted-foreground hover:bg-secondary"
-                >
-                  依頼者ビュー
-                </button>
-                <button
-                  onClick={() => switchRole("craftsman")}
-                  className="rounded-md px-2 py-3 text-left text-sm text-muted-foreground hover:bg-secondary"
-                >
-                  技能者ビュー
-                </button>
-                <button
-                  onClick={() => switchRole("admin")}
-                  className="rounded-md px-2 py-3 text-left text-sm text-muted-foreground hover:bg-secondary"
-                >
-                  管理者ビュー
-                </button>
+                {demoMode && (
+                  <>
+                    <button
+                      onClick={() => switchRole("requester")}
+                      className="rounded-md px-2 py-3 text-left text-sm text-muted-foreground hover:bg-secondary"
+                    >
+                      依頼者ビュー
+                    </button>
+                    <button
+                      onClick={() => switchRole("craftsman")}
+                      className="rounded-md px-2 py-3 text-left text-sm text-muted-foreground hover:bg-secondary"
+                    >
+                      技能者ビュー
+                    </button>
+                    <button
+                      onClick={() => switchRole("admin")}
+                      className="rounded-md px-2 py-3 text-left text-sm text-muted-foreground hover:bg-secondary"
+                    >
+                      管理者ビュー
+                    </button>
+                  </>
+                )}
                 <hr className="border-border" />
                 <button
                   onClick={logout}

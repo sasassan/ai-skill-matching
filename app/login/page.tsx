@@ -15,7 +15,7 @@ import { AuthButton } from "@/components/auth-button"
 import { useSession } from "@/components/session-provider"
 
 export default function LoginPage() {
-  const { switchRole, role, user } = useSession()
+  const { switchRole, role, user, demoMode } = useSession()
 
   return (
     <div className="container mx-auto flex min-h-[calc(100svh-4rem)] items-center justify-center px-4 py-12">
@@ -29,47 +29,49 @@ export default function LoginPage() {
         <CardContent className="space-y-6">
           <AuthButton className="w-full" size="lg" />
 
-          <div className="rounded-xl bg-muted p-4">
-            <p className="mb-3 text-center text-sm font-medium">
-              プレビュー：ログインなしで役割を切り替える
-            </p>
-            <div className="grid grid-cols-3 gap-2">
-              <Button
-                variant={role === "requester" ? "default" : "outline"}
-                size="sm"
-                onClick={() => switchRole("requester")}
-                className="flex-col gap-1"
-              >
-                <User className="h-4 w-4" />
-                依頼者
-              </Button>
-              <Button
-                variant={role === "craftsman" ? "default" : "outline"}
-                size="sm"
-                onClick={() => switchRole("craftsman")}
-                className="flex-col gap-1"
-              >
-                <Wrench className="h-4 w-4" />
-                技能者
-              </Button>
-              <Button
-                variant={role === "admin" ? "default" : "outline"}
-                size="sm"
-                onClick={() => switchRole("admin")}
-                className="flex-col gap-1"
-              >
-                <Shield className="h-4 w-4" />
-                管理者
-              </Button>
+          {demoMode && (
+            <div className="rounded-xl bg-muted p-4">
+              <p className="mb-3 text-center text-sm font-medium">
+                プレビュー：ログインなしで役割を切り替える（デモ環境のみ）
+              </p>
+              <div className="grid grid-cols-3 gap-2">
+                <Button
+                  variant={role === "requester" ? "default" : "outline"}
+                  size="sm"
+                  onClick={() => switchRole("requester")}
+                  className="flex-col gap-1"
+                >
+                  <User className="h-4 w-4" />
+                  依頼者
+                </Button>
+                <Button
+                  variant={role === "craftsman" ? "default" : "outline"}
+                  size="sm"
+                  onClick={() => switchRole("craftsman")}
+                  className="flex-col gap-1"
+                >
+                  <Wrench className="h-4 w-4" />
+                  技能者
+                </Button>
+                <Button
+                  variant={role === "admin" ? "default" : "outline"}
+                  size="sm"
+                  onClick={() => switchRole("admin")}
+                  className="flex-col gap-1"
+                >
+                  <Shield className="h-4 w-4" />
+                  管理者
+                </Button>
+              </div>
+              <p className="mt-3 text-center text-xs text-muted-foreground">
+                現在: {user.name}（
+                {role === "requester" && "依頼者"}
+                {role === "craftsman" && "技能者"}
+                {role === "admin" && "管理者"}
+                ）
+              </p>
             </div>
-            <p className="mt-3 text-center text-xs text-muted-foreground">
-              現在: {user.name}（
-              {role === "requester" && "依頼者"}
-              {role === "craftsman" && "技能者"}
-              {role === "admin" && "管理者"}
-              ）
-            </p>
-          </div>
+          )}
 
           <Button variant="ghost" size="sm" asChild className="w-full">
             <Link href="/">
