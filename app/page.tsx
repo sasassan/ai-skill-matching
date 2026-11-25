@@ -12,6 +12,7 @@ import {
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Badge } from "@/components/ui/badge"
 import { craftsmanProfiles, getUserById } from "@/lib/demo-data"
+import { HeroRequestInput } from "@/components/hero-request-input"
 
 export default function Page() {
   const featured = craftsmanProfiles.slice(0, 2)
@@ -49,30 +50,7 @@ export default function Page() {
 
           {/* Natural language input card */}
           <div className="mx-auto mt-14 max-w-2xl">
-            <Card className="rounded-2xl">
-              <CardContent className="p-6 md:p-8">
-                <label
-                  htmlFor="hero-request"
-                  className="mb-3 block font-serif text-lg font-medium"
-                >
-                  まずは作りたいことを自然語で入力
-                </label>
-                <textarea
-                  id="hero-request"
-                  rows={3}
-                  placeholder="例：アルファードの3列目シート下に、キャンプ道具と子供用品を分けられる着脱式収納ボックスが欲しい..."
-                  className="w-full resize-none rounded-xl border border-input bg-background px-4 py-3 text-sm outline-none ring-ring placeholder:text-muted-foreground focus-visible:ring-1"
-                />
-                <div className="mt-4 flex items-center justify-end">
-                  <Button asChild className="gap-2">
-                    <Link href="/request/new">
-                      <Sparkles className="h-4 w-4" />
-                      AIで仕様化する
-                    </Link>
-                  </Button>
-                </div>
-              </CardContent>
-            </Card>
+            <HeroRequestInput />
           </div>
         </div>
       </section>

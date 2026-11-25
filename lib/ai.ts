@@ -29,6 +29,23 @@ function assertAiFallbackAllowed(feature: string): void {
   )
 }
 
+const MAX_AI_INPUT_LENGTH = 4000
+
+/**
+ * AIへ送信する前のテキストを整形する。
+ * - 長さを一定以内に切り詰め、APIコストとレスポンス崩れを防止する
+ * - メールアドレス・電話番号らしきパターンを簡易マスキングし、
+ *   個人情報・連絡先の外部送信リスクを低減する
+ */
+function sanitizeForAi(text: string): string {
+  const masked = text
+    .replace(/[\w.+-]+@[\w-]+\.[\w.-]+/g, "[連絡先は直接交換してください]")
+    .replace(/0\d{1,4}-?\d{1,4}-?\d{3,4}/g, "[連絡先は直接交換してください]")
+  return masked.length > MAX_AI_INPUT_LENGTH
+    ? masked.slice(0, MAX_AI_INPUT_LENGTH)
+    : masked
+}
+
 export interface StructuredRequest {
   title: string
   category: string
@@ -47,13 +64,15 @@ export async function structureRequest(input: string): Promise<StructuredRequest
     return demoStructureRequest(input)
   }
 
+  const sanitizedInput = sanitizeForAi(input)
+
   const system =
     "あなたは日本の職人・技能マッチングプラットフォームのAIアシスタントです。" +
     "依頼者の自然言語入力から、職人が判断できるように案件を構造化してください。" +
     "JSONのみを出力してください。"
 
   const prompt = `依頼内容：
-"""${input}"""
+"""${sanitizedInput}"""
 
 以下のJSONスキーマで回答してください。
 {
@@ -106,6 +125,128 @@ function demoStructureRequest(input: string): StructuredRequest {
     deadline: "2026年12月中旬",
     notes: "防水加工・軽量設計が望ましい。（デモモード）",
   }
+}
+
+export interface VehicleFieldInput {
+  vehicleMake: string
+  vehicleModel: string
+  vehicleYear: string
+  installPosition: string
+  dimensionWidth: string
+  dimensionDepth: string
+  dimensionHeight: string
+  usagePurpose: string
+  removalCondition: string
+}
+
+export interface VehicleFieldResult {
+  vehicleMake: InferredField
+  vehicleModel: InferredField
+  vehicleYear: InferredField
+  installPosition: InferredField
+  dimensionWidth: InferredField
+  dimensionDepth: InferredField
+  dimensionHeight: InferredField
+  usagePurpose: InferredField
+  removalCondition: InferredField
+}
+
+interface InferredField {
+  value: string
+  inferred: boolean
+}
+
+const VEHICLE_FIELD_KEYS = [
+  "vehicleMake",
+  "vehicleModel",
+  "vehicleYear",
+  "installPosition",
+  "dimensionWidth",
+  "dimensionDepth",
+  "dimensionHeight",
+  "usagePurpose",
+  "removalCondition",
+] as const
+
+/**
+ * 依頼の自由入力文から、車両向け構造化フィールドを補完する。
+ * ユーザーがすでに入力した値（input中の該当フィールドが空でない）は常に優先し、
+ * AIが推測した値で上書きしない。AIが埋めたフィールドはinferred=trueとなる。
+ * 不明な値はvalue=""・inferred=falseのまま返し、「不明」として扱う。
+ */
+export async function structureVehicleFields(
+  freeText: string,
+  userInput: Partial<VehicleFieldInput>
+): Promise<VehicleFieldResult> {
+  const confirmed: Partial<Record<(typeof VEHICLE_FIELD_KEYS)[number], InferredField>> = {}
+  for (const key of VEHICLE_FIELD_KEYS) {
+    const value = userInput[key]
+    if (value && value.trim()) {
+      confirmed[key] = { value: value.trim(), inferred: false }
+    }
+  }
+
+  const missingKeys = VEHICLE_FIELD_KEYS.filter((key) => !confirmed[key])
+
+  const client = getClient()
+  if (missingKeys.length === 0 || !client) {
+    if (!client) assertAiFallbackAllowed("車両仕様の自動補完")
+    return fillMissingAsUnknown(confirmed)
+  }
+
+  const sanitizedText = sanitizeForAi(freeText)
+  const system =
+    "あなたは車両カスタム依頼の構造化アシスタントです。" +
+    "依頼文から車両情報を抽出してください。読み取れない項目は空文字列にしてください（推測で埋めない）。" +
+    "JSONのみを出力してください。"
+
+  const prompt = `依頼文：
+"""${sanitizedText}"""
+
+以下の項目をJSONで回答してください（不明な項目は空文字列）。
+{
+  "vehicleMake": "車種・メーカー",
+  "vehicleModel": "型式",
+  "vehicleYear": "年式",
+  "installPosition": "取付位置",
+  "dimensionWidth": "幅",
+  "dimensionDepth": "奥行",
+  "dimensionHeight": "高さ",
+  "usagePurpose": "用途",
+  "removalCondition": "取外し条件"
+}`
+
+  const completion = await client.chat.completions.create({
+    model: MODEL,
+    messages: [
+      { role: "system", content: system },
+      { role: "user", content: prompt },
+    ],
+    response_format: { type: "json_object" },
+    temperature: 0.1,
+  })
+
+  const raw = completion.choices[0]?.message?.content?.trim() ?? "{}"
+  const parsed = safeJsonParse<Record<string, unknown>>(raw) ?? {}
+
+  for (const key of missingKeys) {
+    const aiValue = stringField(parsed[key])
+    confirmed[key] = aiValue
+      ? { value: aiValue, inferred: true }
+      : { value: "", inferred: false }
+  }
+
+  return fillMissingAsUnknown(confirmed)
+}
+
+function fillMissingAsUnknown(
+  partial: Partial<Record<(typeof VEHICLE_FIELD_KEYS)[number], InferredField>>
+): VehicleFieldResult {
+  const result = {} as VehicleFieldResult
+  for (const key of VEHICLE_FIELD_KEYS) {
+    result[key] = partial[key] ?? { value: "", inferred: false }
+  }
+  return result
 }
 
 export async function generateSpecification(
