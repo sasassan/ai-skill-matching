@@ -1,7 +1,7 @@
 "use server"
 
-import type { CraftsmanProfile, Skill } from "@/lib/demo-data"
-import { createServerSupabaseClient } from "@/lib/supabase-server"
+import type { CraftsmanProfile, PortfolioItem, Skill } from "@/lib/demo-data"
+import { createServerSupabaseClient, getServerProfile } from "@/lib/supabase-server"
 
 interface CraftsmanRow {
   id: string
@@ -81,6 +81,24 @@ export interface CraftsmanProfileWithUser extends CraftsmanProfile {
 
 interface CraftsmanWithUserRow extends CraftsmanRow {
   profiles: { name: string | null; avatar_url: string | null } | null
+}
+
+/** 職人検索一覧・トップページ向けに、全職人をprofilesの表示名・アバター付きで取得する。 */
+export async function listAllCraftsmanProfilesWithUser(): Promise<CraftsmanProfileWithUser[]> {
+  const supabase = await createServerSupabaseClient()
+  const { data, error } = await supabase
+    .from("craftsman_profiles")
+    .select(
+      "id, user_id, bio, location, service_areas, equipment, special_skills, rating, review_count, completed_orders, hourly_rate, craftsman_skills(skills(id, name, category)), profiles(name, avatar_url)"
+    )
+
+  if (error) throw new Error(`職人プロフィールの取得に失敗しました: ${error.message}`)
+
+  return ((data ?? []) as unknown as CraftsmanWithUserRow[]).map((row) => ({
+    ...mapRowToProfile(row),
+    userName: row.profiles?.name ?? "職人",
+    userAvatar: row.profiles?.avatar_url ?? null,
+  }))
 }
 
 /**
@@ -172,4 +190,137 @@ export async function filterCandidateCraftsmen(
 
   if (filtered.length >= 2) return filtered
   return all
+}
+
+interface PortfolioRow {
+  id: string
+  craftsman_id: string
+  title: string
+  description: string | null
+  image_url: string | null
+  tags: string[] | null
+}
+
+/** 公開プロフィール向けに、指定した職人の施工例（ポートフォリオ）一覧を取得する。 */
+export async function listPortfolioForCraftsman(
+  craftsmanId: string
+): Promise<PortfolioItem[]> {
+  const supabase = await createServerSupabaseClient()
+  const { data, error } = await supabase
+    .from("portfolio_items")
+    .select("id, craftsman_id, title, description, image_url, tags")
+    .eq("craftsman_id", craftsmanId)
+    .order("id", { ascending: false })
+
+  if (error) throw new Error(`施工例の取得に失敗しました: ${error.message}`)
+
+  return ((data ?? []) as unknown as PortfolioRow[]).map((row) => ({
+    id: row.id,
+    craftsmanId: row.craftsman_id,
+    title: row.title,
+    description: row.description ?? "",
+    image: row.image_url ?? "",
+    tags: row.tags ?? [],
+  }))
+}
+
+export interface SimpleReview {
+  id: string
+  reviewerId: string
+  reviewerName: string
+  rating: number
+  comment: string | null
+  createdAt: string
+}
+
+interface ReviewRow {
+  id: string
+  reviewer_id: string
+  rating: number
+  comment: string | null
+  created_at: string
+  profiles: { name: string | null } | null
+}
+
+/**
+ * 指定ユーザー（職人のprofiles.id）が受け取ったレビュー一覧を取得する。
+ * 実データのreviewsテーブルには品質・コミュニケーション等のカテゴリ別評価はなく、
+ * 総合評価（rating）とコメントのみを保持する。デモ専用のカテゴリ別内訳は実運用モードでは表示しない。
+ */
+export async function listReviewsForUser(userId: string): Promise<SimpleReview[]> {
+  const supabase = await createServerSupabaseClient()
+  const { data, error } = await supabase
+    .from("reviews")
+    .select("id, reviewer_id, rating, comment, created_at, profiles!reviews_reviewer_id_fkey(name)")
+    .eq("reviewee_id", userId)
+    .order("created_at", { ascending: false })
+
+  if (error) throw new Error(`レビューの取得に失敗しました: ${error.message}`)
+
+  return ((data ?? []) as unknown as ReviewRow[]).map((row) => ({
+    id: row.id,
+    reviewerId: row.reviewer_id,
+    reviewerName: row.profiles?.name ?? "依頼者",
+    rating: row.rating,
+    comment: row.comment,
+    createdAt: row.created_at,
+  }))
+}
+
+export interface CraftsmanProfileInput {
+  bio: string
+  location: string
+  serviceAreas: string[]
+  equipment: string[]
+  specialSkills: string[]
+  hourlyRate: number | null
+  skillIds: string[]
+}
+
+/**
+ * ログイン中の職人本人のプロフィールを作成または更新する。
+ * 対応車種は専用カラムを持たず、special_skills（自由記述タグ）に含めて保存する設計とする。
+ * 対応スキル（craftsman_skills）は選択されたskillIdsに合わせて差分同期する。
+ */
+export async function upsertCraftsmanProfile(input: CraftsmanProfileInput): Promise<void> {
+  const profile = await getServerProfile()
+  if (!profile) throw new Error("ログインが必要です")
+  if (profile.role !== "craftsman") throw new Error("技能者アカウントのみ編集できます")
+
+  const supabase = await createServerSupabaseClient()
+  const { data: upserted, error } = await supabase
+    .from("craftsman_profiles")
+    .upsert(
+      {
+        user_id: profile.id,
+        bio: input.bio,
+        location: input.location,
+        service_areas: input.serviceAreas,
+        equipment: input.equipment,
+        special_skills: input.specialSkills,
+        hourly_rate: input.hourlyRate,
+      },
+      { onConflict: "user_id" }
+    )
+    .select("id")
+    .single()
+
+  if (error) throw new Error(`プロフィールの保存に失敗しました: ${error.message}`)
+
+  const craftsmanId = (upserted as { id: string }).id
+
+  const { error: deleteError } = await supabase
+    .from("craftsman_skills")
+    .delete()
+    .eq("craftsman_id", craftsmanId)
+
+  if (deleteError) throw new Error(`対応スキルの更新に失敗しました: ${deleteError.message}`)
+
+  if (input.skillIds.length > 0) {
+    const { error: insertError } = await supabase
+      .from("craftsman_skills")
+      .insert(input.skillIds.map((skillId) => ({ craftsman_id: craftsmanId, skill_id: skillId })))
+
+    if (insertError) throw new Error(`対応スキルの更新に失敗しました: ${insertError.message}`)
+  }
 }

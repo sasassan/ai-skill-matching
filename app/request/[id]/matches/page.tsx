@@ -83,7 +83,7 @@ export default async function RequestMatchesPage({
 
   return (
     <div className="container mx-auto px-4 py-10">
-      <div className="mb-8 flex items-start justify-between gap-4">
+      <div className="mb-8 flex flex-wrap items-start justify-between gap-4">
         <div>
           <p className="text-sm text-muted-foreground">マッチング結果</p>
           <h1 className="font-serif text-2xl font-bold">AIおすすめ技能者</h1>

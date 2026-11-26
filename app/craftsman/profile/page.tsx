@@ -1,6 +1,7 @@
 "use client"
 
-import { useMemo, useRef, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
+import { toast } from "sonner"
 import {
   Award,
   Camera,
@@ -37,9 +38,17 @@ import {
   craftsmanProfiles,
   getReviewsForUser,
   getAverageCategoryScores,
+  type CraftsmanProfile,
 } from "@/lib/demo-data"
 import { ReviewStars } from "@/components/review-stars"
 import { cn } from "@/lib/utils"
+import { isDemoMode } from "@/lib/env"
+import {
+  getCraftsmanProfileIdForUser,
+  getCraftsmanProfileById,
+  upsertCraftsmanProfile,
+  listReviewsForUser,
+} from "@/lib/craftsmen"
 
 const EQUIPMENT_CATEGORIES: { icon: React.ReactNode; label: string; items: string[] }[] = [
   {
@@ -78,9 +87,49 @@ interface PortfolioPhoto {
 
 export default function CraftsmanProfilePage() {
   const { user } = useSession()
-  const profile = craftsmanProfiles.find((p) => p.userId === user.id)
-  const reviews = getReviewsForUser(user.id)
-  const categoryScores = getAverageCategoryScores(user.id)
+  const demoMode = useMemo(() => isDemoMode(), [])
+
+  const demoProfile = demoMode
+    ? craftsmanProfiles.find((p) => p.userId === user.id)
+    : undefined
+  const demoReviews = demoMode ? getReviewsForUser(user.id) : []
+  const demoCategoryScores = demoMode ? getAverageCategoryScores(user.id) : undefined
+
+  const [profile, setProfile] = useState<CraftsmanProfile | undefined>(demoProfile)
+  const [loadingProfile, setLoadingProfile] = useState(!demoMode)
+  const [saving, setSaving] = useState(false)
+  const [realReviewCount, setRealReviewCount] = useState(0)
+
+  useEffect(() => {
+    if (demoMode) return
+    let active = true
+    setLoadingProfile(true)
+    getCraftsmanProfileIdForUser(user.id)
+      .then(async (profileId) => {
+        if (!profileId) return null
+        const [data, reviewList] = await Promise.all([
+          getCraftsmanProfileById(profileId),
+          listReviewsForUser(user.id),
+        ])
+        if (active) setRealReviewCount(reviewList.length)
+        return data
+      })
+      .then((data) => {
+        if (!active) return
+        if (data) setProfile(data)
+      })
+      .catch((e) => {
+        if (active) {
+          toast.error(e instanceof Error ? e.message : "プロフィールの読み込みに失敗しました。")
+        }
+      })
+      .finally(() => {
+        if (active) setLoadingProfile(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [demoMode, user.id])
 
   const [name, setName] = useState(user.name)
   const [bio, setBio] = useState(profile?.bio ?? "")
@@ -88,6 +137,8 @@ export default function CraftsmanProfilePage() {
   const [selectedSkills, setSelectedSkills] = useState<string[]>(
     profile?.skills.map((s) => s.id) ?? []
   )
+  const [serviceAreas, setServiceAreas] = useState<string[]>(profile?.serviceAreas ?? [])
+  const [serviceAreaDraft, setServiceAreaDraft] = useState("")
   const [equipment, setEquipment] = useState<string[]>(profile?.equipment ?? [])
   const [specialSkills, setSpecialSkills] = useState<string[]>(profile?.specialSkills ?? [])
   const [specialSkillDraft, setSpecialSkillDraft] = useState("")
@@ -95,6 +146,9 @@ export default function CraftsmanProfilePage() {
   const [qualifications, setQualifications] = useState<string[]>([])
   const [qualificationDraft, setQualificationDraft] = useState("")
   const [experienceYears, setExperienceYears] = useState("")
+  const [hourlyRate, setHourlyRate] = useState(
+    profile?.hourlyRate != null ? String(profile.hourlyRate) : ""
+  )
   const [avatarPreview] = useState(user.avatar)
   const [portfolio, setPortfolio] = useState<PortfolioPhoto[]>(
     profile
@@ -109,6 +163,22 @@ export default function CraftsmanProfilePage() {
   )
   const [dragOver, setDragOver] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
+
+  // 実運用モードでプロフィール取得が完了したら、フォーム初期値に反映する
+  useEffect(() => {
+    if (demoMode || !profile) return
+    setBio(profile.bio)
+    setLocation(profile.location)
+    setSelectedSkills(profile.skills.map((s) => s.id))
+    setServiceAreas(profile.serviceAreas)
+    setEquipment(profile.equipment)
+    setSpecialSkills(profile.specialSkills)
+    setHourlyRate(profile.hourlyRate != null ? String(profile.hourlyRate) : "")
+  }, [demoMode, profile])
+
+  const reviewCount = demoMode ? demoReviews.length : realReviewCount
+  // 実データのreviewsテーブルにはカテゴリ別評価がないため、デモモードのみ内訳を表示する
+  const categoryScores = demoMode ? demoCategoryScores : undefined
 
   const completion = useMemo(() => {
     const fields = [
@@ -153,6 +223,23 @@ export default function CraftsmanProfilePage() {
 
   const removeSpecialSkill = (tag: string) => {
     setSpecialSkills((prev) => prev.filter((t) => t !== tag))
+  }
+
+  const addServiceArea = () => {
+    const value = serviceAreaDraft.trim()
+    if (!value) return
+    const tags = value
+      .split(/[,，、]/)
+      .map((t) => t.trim())
+      .filter((t) => t.length > 0 && !serviceAreas.includes(t))
+    if (tags.length > 0) {
+      setServiceAreas((prev) => [...prev, ...tags])
+    }
+    setServiceAreaDraft("")
+  }
+
+  const removeServiceArea = (tag: string) => {
+    setServiceAreas((prev) => prev.filter((t) => t !== tag))
   }
 
   const addQualification = () => {
@@ -215,9 +302,32 @@ export default function CraftsmanProfilePage() {
     setDragOver(false)
   }
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    alert("プロフィールを保存しました（デモ）")
+
+    if (demoMode) {
+      toast.success("プロフィールを保存しました（デモ）")
+      return
+    }
+
+    setSaving(true)
+    try {
+      const parsedRate = hourlyRate.trim() ? Number(hourlyRate) : null
+      await upsertCraftsmanProfile({
+        bio,
+        location,
+        serviceAreas,
+        equipment,
+        specialSkills,
+        hourlyRate: parsedRate !== null && !Number.isNaN(parsedRate) ? parsedRate : null,
+        skillIds: selectedSkills,
+      })
+      toast.success("プロフィールを保存しました。")
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "プロフィールの保存に失敗しました。")
+    } finally {
+      setSaving(false)
+    }
   }
 
   return (
@@ -251,13 +361,13 @@ export default function CraftsmanProfilePage() {
         <CardHeader>
           <CardTitle className="font-serif">評価サマリー</CardTitle>
           <CardDescription>
-            {reviews.length > 0
-              ? `${reviews.length}件のレビューに基づく平均評価`
+            {reviewCount > 0
+              ? `${reviewCount}件のレビューに基づく平均評価`
               : "まだレビューはありません"}
           </CardDescription>
         </CardHeader>
         <CardContent>
-          {reviews.length > 0 ? (
+          {reviewCount > 0 ? (
             <div className="space-y-4">
               <div className="flex items-center gap-3">
                 <ReviewStars rating={profile?.rating ?? 0} size="lg" />
@@ -318,10 +428,15 @@ export default function CraftsmanProfilePage() {
           </div>
         </CardHeader>
         <CardContent>
+          {loadingProfile ? (
+            <p className="py-8 text-center text-sm text-muted-foreground">
+              プロフィールを読み込んでいます...
+            </p>
+          ) : (
           <form onSubmit={handleSubmit} className="space-y-8">
             <div className="space-y-2">
               <Label htmlFor="name">
-                <User className="mr-1 inline h-4 w-4" />
+                <User className="mr-1 inline h-4 w-4" aria-hidden="true" />
                 氏名・工房名
               </Label>
               <Input
@@ -330,12 +445,19 @@ export default function CraftsmanProfilePage() {
                 onChange={(e) => setName(e.target.value)}
                 placeholder="例：田中 工房"
                 className="rounded-xl"
+                disabled={!demoMode}
+                aria-describedby={!demoMode ? "name-hint" : undefined}
               />
+              {!demoMode && (
+                <p id="name-hint" className="text-xs text-muted-foreground">
+                  氏名の変更は現在準備中です。アカウント登録時の名前が表示されます。
+                </p>
+              )}
             </div>
 
             <div className="space-y-2">
               <Label htmlFor="bio">
-                <PenLine className="mr-1 inline h-4 w-4" />
+                <PenLine className="mr-1 inline h-4 w-4" aria-hidden="true" />
                 自己紹介・実績
               </Label>
               <Textarea
@@ -354,8 +476,8 @@ export default function CraftsmanProfilePage() {
             <div className="grid gap-6 sm:grid-cols-2">
               <div className="space-y-2">
                 <Label htmlFor="location">
-                  <MapPin className="mr-1 inline h-4 w-4" />
-                  活動エリア
+                  <MapPin className="mr-1 inline h-4 w-4" aria-hidden="true" />
+                  拠点（所在地）
                 </Label>
                 <Input
                   id="location"
@@ -367,7 +489,7 @@ export default function CraftsmanProfilePage() {
               </div>
               <div className="space-y-2">
                 <Label htmlFor="experience">
-                  <Clock className="mr-1 inline h-4 w-4" />
+                  <Clock className="mr-1 inline h-4 w-4" aria-hidden="true" />
                   経験年数
                 </Label>
                 <Input
@@ -376,26 +498,104 @@ export default function CraftsmanProfilePage() {
                   onChange={(e) => setExperienceYears(e.target.value)}
                   placeholder="例：15年"
                   className="rounded-xl"
+                  disabled={!demoMode}
+                  aria-describedby={!demoMode ? "experience-hint" : undefined}
                 />
+                {!demoMode && (
+                  <p id="experience-hint" className="text-xs text-muted-foreground">
+                    経験年数の登録は現在準備中です。
+                  </p>
+                )}
               </div>
             </div>
 
             <div className="space-y-3">
+              <Label htmlFor="serviceAreaDraft">
+                <MapPin className="mr-1 inline h-4 w-4" aria-hidden="true" />
+                対応地域（複数登録可）
+              </Label>
+              <div className="flex flex-wrap items-center gap-2">
+                {serviceAreas.map((area) => (
+                  <span
+                    key={area}
+                    className="inline-flex items-center gap-1 rounded-full bg-secondary px-3 py-1 text-sm"
+                  >
+                    {area}
+                    <button
+                      type="button"
+                      onClick={() => removeServiceArea(area)}
+                      className="ml-1 rounded-full p-0.5 hover:bg-muted"
+                      aria-label={`${area}を削除`}
+                    >
+                      <X className="h-3 w-3" aria-hidden="true" />
+                    </button>
+                  </span>
+                ))}
+                <div className="flex items-center gap-2">
+                  <Input
+                    id="serviceAreaDraft"
+                    value={serviceAreaDraft}
+                    onChange={(e) => setServiceAreaDraft(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault()
+                        addServiceArea()
+                      }
+                    }}
+                    placeholder="例：東京都（Enterまたはカンマで追加）"
+                    className="h-9 w-56 rounded-full text-sm"
+                  />
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="icon-xs"
+                    onClick={addServiceArea}
+                    aria-label="対応地域を追加"
+                  >
+                    <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                  </Button>
+                </div>
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="hourlyRate">
+                <Clock className="mr-1 inline h-4 w-4" aria-hidden="true" />
+                時給の目安（円）
+              </Label>
+              <Input
+                id="hourlyRate"
+                inputMode="numeric"
+                value={hourlyRate}
+                onChange={(e) => setHourlyRate(e.target.value.replace(/[^0-9]/g, ""))}
+                placeholder="例：4000"
+                className="rounded-xl sm:max-w-xs"
+              />
+            </div>
+
+            <div className="space-y-3">
               <Label>保有資格・認定</Label>
+              {!demoMode && (
+                <p className="text-xs text-muted-foreground">
+                  資格・認定の登録は現在準備中です。
+                </p>
+              )}
               <div className="flex flex-wrap items-center gap-2">
                 {qualifications.map((q) => (
                   <span
                     key={q}
                     className="inline-flex items-center gap-1 rounded-full bg-secondary px-3 py-1 text-sm"
                   >
-                    <Award className="h-3.5 w-3.5 text-primary" />
+                    <Award className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
                     {q}
                     <button
                       type="button"
                       onClick={() => removeQualification(q)}
                       className="ml-1 rounded-full p-0.5 hover:bg-muted"
+                      aria-label={`${q}を削除`}
+                      disabled={!demoMode}
                     >
-                      <X className="h-3 w-3" />
+                      <X className="h-3 w-3" aria-hidden="true" />
                     </button>
                   </span>
                 ))}
@@ -411,14 +611,17 @@ export default function CraftsmanProfilePage() {
                     }}
                     placeholder="例：一級技能士"
                     className="h-9 w-48 rounded-full text-sm"
+                    disabled={!demoMode}
                   />
                   <Button
                     type="button"
                     variant="secondary"
                     size="icon-xs"
                     onClick={addQualification}
+                    disabled={!demoMode}
+                    aria-label="資格を追加"
                   >
-                    <Plus className="h-3.5 w-3.5" />
+                    <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                   </Button>
                 </div>
               </div>
@@ -513,7 +716,10 @@ export default function CraftsmanProfilePage() {
             </div>
 
             <div className="space-y-3">
-              <Label htmlFor="specialSkills">こんなこともできます</Label>
+              <Label htmlFor="specialSkills">対応車種・こんなこともできます</Label>
+              <p className="text-xs text-muted-foreground">
+                対応可能な車種（例：アルファード、ハイエース）や、その他のアピールポイントをタグで登録してください。
+              </p>
               <Textarea
                 id="specialSkills"
                 rows={3}
@@ -533,8 +739,9 @@ export default function CraftsmanProfilePage() {
                       type="button"
                       onClick={() => removeSpecialSkill(tag)}
                       className="ml-1 rounded-full p-0.5 hover:bg-accent/50"
+                      aria-label={`${tag}を削除`}
                     >
-                      <X className="h-3 w-3" />
+                      <X className="h-3 w-3" aria-hidden="true" />
                     </button>
                   </span>
                 ))}
@@ -550,14 +757,16 @@ export default function CraftsmanProfilePage() {
                     }}
                     placeholder="タグを入力（Enterまたはカンマで追加）"
                     className="h-9 w-56 rounded-full text-sm"
+                    aria-label="対応車種・特技タグを入力"
                   />
                   <Button
                     type="button"
                     variant="secondary"
                     size="icon-xs"
                     onClick={addSpecialSkill}
+                    aria-label="タグを追加"
                   >
-                    <Plus className="h-3.5 w-3.5" />
+                    <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                   </Button>
                 </div>
               </div>
@@ -565,14 +774,28 @@ export default function CraftsmanProfilePage() {
 
             <div className="space-y-3">
               <Label>
-                <Camera className="mr-1 inline h-4 w-4" />
+                <Camera className="mr-1 inline h-4 w-4" aria-hidden="true" />
                 ポートフォリオ写真
               </Label>
+              {!demoMode && (
+                <p className="text-xs text-muted-foreground">
+                  写真のアップロード・保存機能は現在準備中です。プレビューのみ確認いただけます。
+                </p>
+              )}
               <div
                 onClick={() => fileInputRef.current?.click()}
                 onDrop={handleDrop}
                 onDragOver={handleDragOver}
                 onDragLeave={handleDragLeave}
+                role="button"
+                tabIndex={0}
+                aria-label="ポートフォリオ写真を追加"
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault()
+                    fileInputRef.current?.click()
+                  }
+                }}
                 className={cn(
                   "cursor-pointer rounded-2xl border-2 border-dashed p-6 text-center transition-colors",
                   dragOver
@@ -626,9 +849,10 @@ export default function CraftsmanProfilePage() {
                       <button
                         type="button"
                         onClick={() => removePortfolio(photo.id)}
-                        className="absolute right-2 top-2 rounded-full bg-destructive/90 p-1 text-white opacity-0 shadow transition-opacity group-hover:opacity-100"
+                        className="absolute right-2 top-2 rounded-full bg-destructive/90 p-1 text-white opacity-0 shadow transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
+                        aria-label="この写真を削除"
                       >
-                        <Trash2 className="h-3.5 w-3.5" />
+                        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                       </button>
                     </div>
                   ))}
@@ -636,11 +860,12 @@ export default function CraftsmanProfilePage() {
               )}
             </div>
 
-            <Button type="submit" className="gap-2" size="lg">
-              <Save className="h-4 w-4" />
-              保存する
+            <Button type="submit" className="gap-2" size="lg" disabled={saving}>
+              <Save className="h-4 w-4" aria-hidden="true" />
+              {saving ? "保存しています..." : "保存する"}
             </Button>
           </form>
+          )}
         </CardContent>
       </Card>
     </div>

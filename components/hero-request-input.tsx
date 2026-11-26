@@ -36,8 +36,12 @@ export function HeroRequestInput() {
           value={value}
           onChange={(e) => setValue(e.target.value)}
           placeholder="例：アルファードの3列目シート下に、キャンプ道具と子供用品を分けられる着脱式収納ボックスが欲しい..."
-          className="w-full resize-none rounded-xl border border-input bg-background px-4 py-3 text-sm outline-none ring-ring placeholder:text-muted-foreground focus-visible:ring-1"
+          aria-describedby="hero-request-hint"
+          className="w-full resize-none rounded-xl border border-input bg-background px-4 py-3 text-base outline-none ring-ring placeholder:text-muted-foreground focus-visible:ring-1 md:text-sm"
         />
+        <p id="hero-request-hint" className="sr-only">
+          入力内容は次の依頼作成画面に引き継がれます。
+        </p>
         <div className="mt-4 flex items-center justify-end">
           <Button className="gap-2" onClick={handleSubmit}>
             <Sparkles className="h-4 w-4" />

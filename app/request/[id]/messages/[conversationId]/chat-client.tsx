@@ -353,8 +353,9 @@ export function ChatClient({
                     type="button"
                     onClick={() => removeAttachment(att.id)}
                     className="rounded-full p-0.5 hover:bg-background"
+                    aria-label={`${att.file.name}を削除`}
                   >
-                    <X className="h-3 w-3" />
+                    <X className="h-3 w-3" aria-hidden="true" />
                   </button>
                 </div>
               ))}
@@ -380,10 +381,16 @@ export function ChatClient({
             <Dialog>
               <DialogTrigger
                 render={
-                  <Button type="button" variant="outline" size="icon" className="shrink-0" />
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="icon"
+                    className="shrink-0"
+                    aria-label="ファイルを添付"
+                  />
                 }
               >
-                <Paperclip className="h-4 w-4" />
+                <Paperclip className="h-4 w-4" aria-hidden="true" />
               </DialogTrigger>
               <DialogContent className="rounded-2xl">
                 <DialogHeader>
@@ -424,6 +431,7 @@ export function ChatClient({
                 }
               }}
               placeholder="メッセージを入力..."
+              aria-label="メッセージを入力"
               className="min-w-0 flex-1 rounded-xl text-base sm:text-sm"
             />
             <Button
