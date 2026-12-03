@@ -26,13 +26,19 @@ export interface CreateEstimateInput {
   description: string
   notes?: string
   validUntil: string // ISO date string
+  /**
+   * 二重送信防止用キー。フォーム側で送信操作ごとに1つ生成し、通信エラー後の
+   * リトライでは同じキーを使い回すことで、同一提出の見積・通知が重複しないようにする。
+   * 明示的な再見積（別操作）ではフォーム側で新しいキーを生成するため別見積として扱われる。
+   */
+  idempotencyKey?: string
 }
 
-const TAX_RATE = 0.1
-
 /**
- * 見積を作成する。金額・税額はクライアント入力を信用せず、サーバー側で再計算する。
- * craftsman_idはログイン職人のプロフィールIDから導出する。
+ * 見積を作成する。見積本体・明細・依頼者への通知をsubmit_estimate RPC
+ * （SECURITY DEFINER）内で単一トランザクションとして保存し、途中で失敗した場合は
+ * すべてロールバックされる。金額・税額はクライアント入力を信用せず、RPC内で
+ * 明細からサーバー側で再計算する。craftsman_idやconversationとの対応関係もRPC内で検証する。
  */
 export async function createEstimate(
   input: CreateEstimateInput
@@ -41,61 +47,39 @@ export async function createEstimate(
   if (!profile) throw new Error("ログインが必要です")
   if (input.items.length === 0) throw new Error("見積明細が1件も入力されていません")
 
-  const supabase = await createServerSupabaseClient()
-
-  const { data: craftsmanProfile, error: craftsmanError } = await supabase
-    .from("craftsman_profiles")
-    .select("id")
-    .eq("user_id", profile.id)
-    .maybeSingle()
-
-  if (craftsmanError || !craftsmanProfile) {
-    throw new Error("職人プロフィールが見つかりません")
-  }
-
-  const itemsWithAmount = input.items.map((item) => {
+  for (const item of input.items) {
     if (item.quantity <= 0) throw new Error("数量は1以上を指定してください")
     if (item.unitPrice < 0) throw new Error("単価は0以上を指定してください")
-    return { ...item, amount: Math.round(item.quantity * item.unitPrice) }
-  })
+  }
 
-  const subtotal = itemsWithAmount.reduce((sum, item) => sum + item.amount, 0)
-  const tax = Math.round(subtotal * TAX_RATE)
-  const total = subtotal + tax
-
-  const { data: estimate, error } = await supabase
-    .from("estimates")
-    .insert({
-      conversation_id: input.conversationId,
-      request_id: input.requestId,
-      craftsman_id: craftsmanProfile.id,
-      subtotal,
-      tax,
-      total,
-      description: input.description,
-      notes: input.notes || null,
-      valid_until: input.validUntil,
-    })
-    .select("id")
-    .single()
-
-  if (error) throw new Error(`見積の作成に失敗しました: ${error.message}`)
-
-  const { error: itemsError } = await supabase.from("estimate_items").insert(
-    itemsWithAmount.map((item) => ({
-      estimate_id: estimate.id,
+  const supabase = await createServerSupabaseClient()
+  const { data, error } = await supabase.rpc("submit_estimate", {
+    target_conversation_id: input.conversationId,
+    items: input.items.map((item) => ({
       name: item.name,
       quantity: item.quantity,
-      unit_price: item.unitPrice,
-      amount: item.amount,
+      unitPrice: item.unitPrice,
       note: item.note || null,
-    }))
-  )
+    })),
+    description: input.description,
+    notes: input.notes || null,
+    valid_until: input.validUntil,
+    p_idempotency_key: input.idempotencyKey || null,
+  })
 
-  if (itemsError) throw new Error(`見積明細の保存に失敗しました: ${itemsError.message}`)
+  if (error) {
+    const message = error.message || ""
+    if (message.includes("not authorized")) {
+      throw new Error("この会話に見積もりを提出する権限がありません。")
+    }
+    if (message.includes("request not found")) {
+      throw new Error("対象の依頼が見つかりません。")
+    }
+    throw new Error(`見積の作成に失敗しました: ${message}`)
+  }
 
   revalidatePath(`/request/${input.requestId}/estimates`)
-  return { id: estimate.id as string }
+  return { id: data as string }
 }
 
 interface EstimateRow {
@@ -196,14 +180,17 @@ export async function acceptEstimateAction(
 
   if (error) {
     const message = error.message || ""
+    if (message.includes("already contracted with another estimate")) {
+      throw new Error("この案件は別の見積で成約済みです。")
+    }
+    if (message.includes("does not belong to this request")) {
+      throw new Error("見積と案件の対応関係が確認できません。")
+    }
     if (message.includes("not pending")) {
       throw new Error("この見積は既に処理済みです。ページを再読み込みしてください。")
     }
     if (message.includes("expired")) {
       throw new Error("この見積の有効期限が切れています。")
-    }
-    if (message.includes("already exists")) {
-      throw new Error("この案件は既に別の見積で契約済みです。")
     }
     if (message.includes("not authorized")) {
       throw new Error("この見積を承認する権限がありません。")

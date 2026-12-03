@@ -143,6 +143,16 @@ export interface DbEstimate {
   items: DbEstimateItem[]
 }
 
+/**
+ * 見積の期限切れを「保存されたstatus」ではなく「valid_until」から算出する。
+ * accept_estimate RPCは期限切れ時にstatusを書き換えない（算出表示方式）ため、
+ * 一覧・詳細・承認ボタン制御のすべてでこの関数を使い、表示と承認判定の基準を揃える。
+ */
+export function isEstimateExpired(estimate: Pick<DbEstimate, "status" | "validUntil">): boolean {
+  if (estimate.status === "expired") return true
+  return estimate.status === "pending" && new Date(estimate.validUntil) < new Date()
+}
+
 export type TransactionStatus = "contracted" | "in_progress" | "delivered" | "completed"
 
 /** ログイン中ユーザーが取引において依頼者・職人どちらの立場かを表す。権限がない場合は "none"。 */
