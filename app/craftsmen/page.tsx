@@ -1,6 +1,6 @@
 "use client"
 
-import { useMemo, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import Link from "next/link"
 import { Search, MapPin, Star, Wrench, Package, RotateCcw } from "lucide-react"
 
@@ -24,7 +24,9 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { CraftsmanMap } from "@/components/craftsman-map"
-import { craftsmanProfiles, getUserById } from "@/lib/demo-data"
+import { craftsmanProfiles, getUserById, type CraftsmanProfile } from "@/lib/demo-data"
+import { isDemoMode } from "@/lib/env"
+import { listAllCraftsmanProfilesWithUser, type CraftsmanProfileWithUser } from "@/lib/craftsmen"
 import {
   DEFAULT_FILTERS,
   getSearchOptions,
@@ -46,21 +48,65 @@ const budgetOptions = [
 ]
 
 export default function CraftsmenSearchPage() {
+  const demoMode = useMemo(() => isDemoMode(), [])
+  const [realProfiles, setRealProfiles] = useState<CraftsmanProfileWithUser[]>([])
+  const [loading, setLoading] = useState(!demoMode)
+  const [loadError, setLoadError] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (demoMode) return
+    let active = true
+    setLoading(true)
+    listAllCraftsmanProfilesWithUser()
+      .then((data) => {
+        if (!active) return
+        setRealProfiles(data)
+        setLoadError(null)
+      })
+      .catch((e) => {
+        if (!active) return
+        setLoadError(e instanceof Error ? e.message : "職人情報の取得に失敗しました。")
+      })
+      .finally(() => {
+        if (active) setLoading(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [demoMode])
+
+  const allProfiles: CraftsmanProfile[] = demoMode ? craftsmanProfiles : realProfiles
+
+  const nameById = useMemo(() => {
+    const map = new Map<string, { name: string; avatar: string | undefined }>()
+    if (demoMode) {
+      for (const p of craftsmanProfiles) {
+        const user = getUserById(p.userId)
+        map.set(p.id, { name: user?.name ?? "職人", avatar: user?.avatar })
+      }
+    } else {
+      for (const p of realProfiles) {
+        map.set(p.id, { name: p.userName, avatar: p.userAvatar ?? undefined })
+      }
+    }
+    return map
+  }, [demoMode, realProfiles])
+
   const [filters, setFilters] = useState<SearchFilters>(DEFAULT_FILTERS)
-  const options = useMemo(() => getSearchOptions(craftsmanProfiles), [])
+  const options = useMemo(() => getSearchOptions(allProfiles), [allProfiles])
 
   const results = useMemo(
-    () => searchCraftsmen(craftsmanProfiles, filters),
-    [filters],
+    () => searchCraftsmen(allProfiles, filters),
+    [allProfiles, filters],
   )
 
   const markers = results.map((craftsman) => {
-    const user = getUserById(craftsman.userId)
+    const info = nameById.get(craftsman.id)
     return {
       id: craftsman.id,
       lat: craftsman.coordinates.lat,
       lng: craftsman.coordinates.lng,
-      name: user?.name ?? craftsman.id,
+      name: info?.name ?? craftsman.id,
       location: craftsman.location,
       rating: craftsman.rating,
       href: `/craftsman/${craftsman.id}`,
@@ -83,12 +129,12 @@ export default function CraftsmenSearchPage() {
   return (
     <div className="container mx-auto px-4 py-10">
       <div className="mb-8">
-        <p className="text-sm text-muted-foreground">技能者を探す</p>
+        <p className="text-sm text-muted-foreground">職人を探す</p>
         <h1 className="font-serif text-2xl font-bold md:text-3xl">
-          あなたの作りたいを叶える技能者
+          車両カスタムに対応する職人を探す
         </h1>
         <p className="mt-2 text-muted-foreground">
-          キーワード・依頼内容・地域・素材・設備から最適な技能者を探せます。
+          キーワード・依頼内容・地域・素材・設備から最適な職人を探せます。
         </p>
       </div>
 
@@ -96,8 +142,9 @@ export default function CraftsmenSearchPage() {
       <Card className="mb-6 rounded-2xl">
         <CardContent className="space-y-4 p-4 md:p-6">
           <div className="relative">
-            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
             <Input
+              aria-label="キーワード検索"
               placeholder="技能・素材・設備・地域などでキーワード検索（例：レザー、木工、東京都）"
               value={filters.query}
               onChange={(e) => update("query", e.target.value)}
@@ -276,90 +323,124 @@ export default function CraftsmenSearchPage() {
           </Card>
 
           <div className="flex items-center justify-between">
-            <p className="text-sm text-muted-foreground">
+            <p className="text-sm text-muted-foreground" aria-live="polite">
               <span className="font-semibold text-foreground">
                 {results.length}
               </span>{" "}
-              件の技能者が見つかりました
+              件の職人が見つかりました
             </p>
           </div>
 
-          <div className="grid gap-4 md:grid-cols-2">
-            {results.map((craftsman) => {
-              const user = getUserById(craftsman.userId)
-              return (
-                <Card key={craftsman.id} className="rounded-2xl">
-                  <CardContent className="p-5">
-                    <div className="flex items-start gap-4">
-                      <Avatar className="h-14 w-14">
-                        <AvatarImage src={user?.avatar} alt={user?.name} />
-                        <AvatarFallback>
-                          {user?.name?.slice(0, 2)}
-                        </AvatarFallback>
-                      </Avatar>
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center justify-between gap-2">
-                          <h2 className="truncate font-serif text-base font-bold">
-                            {user?.name}
-                          </h2>
-                          <Badge
-                            variant="default"
-                            className="shrink-0 gap-1 text-xs"
-                          >
-                            <Star className="h-3 w-3 fill-current" />
-                            {craftsman.rating}
-                          </Badge>
-                        </div>
-                        <p className="mt-0.5 flex items-center gap-1 text-xs text-muted-foreground">
-                          <MapPin className="h-3 w-3" />
-                          {craftsman.location}
-                        </p>
-                        <p className="mt-2 line-clamp-2 text-sm">
-                          {craftsman.bio}
-                        </p>
-                      </div>
-                    </div>
+          {loadError && (
+            <Card className="rounded-2xl border-destructive/50">
+              <CardContent className="py-6 text-center text-sm text-destructive" role="alert">
+                {loadError}
+              </CardContent>
+            </Card>
+          )}
 
-                    <div className="mt-4 flex flex-wrap gap-1.5">
-                      {craftsman.skills.map((skill) => (
-                        <Badge key={skill.id} variant="secondary">
-                          {skill.name}
-                        </Badge>
-                      ))}
-                    </div>
-
-                    <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
-                      <span className="flex items-center gap-1">
-                        <Package className="h-3.5 w-3.5" />
-                        {craftsman.materials.slice(0, 3).join("・")}
-                        {craftsman.materials.length > 3 ? " ほか" : ""}
-                      </span>
-                      <span className="flex items-center gap-1">
-                        <Wrench className="h-3.5 w-3.5" />
-                        {craftsman.hourlyRate?.toLocaleString("ja-JP") ?? "相談"}円/時
-                      </span>
-                    </div>
-
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      asChild
-                      className="mt-4 w-full"
-                    >
-                      <Link href={`/craftsman/${craftsman.id}`}>
-                        プロフィールを見る
-                      </Link>
-                    </Button>
-                  </CardContent>
-                </Card>
-              )
-            })}
-          </div>
-
-          {results.length === 0 && (
+          {loading ? (
             <Card className="rounded-2xl">
               <CardContent className="py-16 text-center text-muted-foreground">
-                条件に合う技能者が見つかりません。絞り込み条件を変更してください。
+                職人情報を読み込んでいます...
+              </CardContent>
+            </Card>
+          ) : (
+            <div className="grid gap-4 md:grid-cols-2">
+              {results.map((craftsman) => {
+                const info = nameById.get(craftsman.id)
+                return (
+                  <Card key={craftsman.id} className="rounded-2xl">
+                    <CardContent className="p-5">
+                      <div className="flex items-start gap-4">
+                        <Avatar className="h-14 w-14">
+                          <AvatarImage src={info?.avatar} alt={info?.name ?? "職人"} />
+                          <AvatarFallback>
+                            {info?.name?.slice(0, 2) ?? "職人"}
+                          </AvatarFallback>
+                        </Avatar>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <h2 className="truncate font-serif text-base font-bold">
+                              {info?.name ?? "職人"}
+                            </h2>
+                            <Badge
+                              variant="default"
+                              className="shrink-0 gap-1 text-xs"
+                            >
+                              <Star className="h-3 w-3 fill-current" />
+                              {craftsman.rating}
+                            </Badge>
+                          </div>
+                          <p className="mt-0.5 flex items-center gap-1 text-xs text-muted-foreground">
+                            <MapPin className="h-3 w-3" />
+                            {craftsman.location}
+                          </p>
+                          <p className="mt-2 line-clamp-2 text-sm">
+                            {craftsman.bio}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="mt-4 flex flex-wrap gap-1.5">
+                        {craftsman.skills.map((skill) => (
+                          <Badge key={skill.id} variant="secondary">
+                            {skill.name}
+                          </Badge>
+                        ))}
+                      </div>
+
+                      {(craftsman.specialSkills.length > 0 || craftsman.materials.length > 0) && (
+                        <div className="mt-2 flex flex-wrap gap-1.5">
+                          {craftsman.specialSkills.length > 0
+                            ? craftsman.specialSkills.slice(0, 4).map((tag) => (
+                                <Badge key={tag} variant="outline" className="text-xs">
+                                  {tag}
+                                </Badge>
+                              ))
+                            : craftsman.materials.slice(0, 4).map((tag) => (
+                                <Badge key={tag} variant="outline" className="text-xs">
+                                  {tag}
+                                </Badge>
+                              ))}
+                        </div>
+                      )}
+
+                      <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+                        {craftsman.materials.length > 0 && (
+                          <span className="flex items-center gap-1">
+                            <Package className="h-3.5 w-3.5" />
+                            {craftsman.materials.slice(0, 3).join("・")}
+                            {craftsman.materials.length > 3 ? " ほか" : ""}
+                          </span>
+                        )}
+                        <span className="flex items-center gap-1">
+                          <Wrench className="h-3.5 w-3.5" />
+                          {craftsman.hourlyRate?.toLocaleString("ja-JP") ?? "相談"}円/時
+                        </span>
+                      </div>
+
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        asChild
+                        className="mt-4 w-full"
+                      >
+                        <Link href={`/craftsman/${craftsman.id}`}>
+                          プロフィールを見る
+                        </Link>
+                      </Button>
+                    </CardContent>
+                  </Card>
+                )
+              })}
+            </div>
+          )}
+
+          {!loading && results.length === 0 && (
+            <Card className="rounded-2xl">
+              <CardContent className="py-16 text-center text-muted-foreground">
+                条件に合う職人が見つかりません。絞り込み条件を変更してください。
               </CardContent>
             </Card>
           )}

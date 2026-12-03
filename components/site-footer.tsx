@@ -13,9 +13,9 @@ export function SiteFooter() {
           </div>
           <div className="flex flex-wrap gap-8 text-sm text-muted-foreground">
             <Link href="/request/new" className="hover:text-foreground">依頼する</Link>
-            <Link href="/craftsman/dashboard" className="hover:text-foreground">技能者向け</Link>
+            <Link href="/craftsman/jobs" className="hover:text-foreground">案件を探す（職人の方）</Link>
+            <Link href="/craftsman/profile" className="hover:text-foreground">職人として登録</Link>
             <Link href="/mypage" className="hover:text-foreground">マイページ</Link>
-            <Link href="/admin/dashboard" className="hover:text-foreground">管理者</Link>
           </div>
         </div>
         <p className="mt-8 text-xs text-muted-foreground">
