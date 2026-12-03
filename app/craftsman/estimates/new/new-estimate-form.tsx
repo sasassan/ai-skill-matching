@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useTransition } from "react"
+import { useRef, useState, useTransition } from "react"
 import { useSearchParams, useRouter } from "next/navigation"
 import Link from "next/link"
 import { ArrowLeft, Plus, Trash2, Send, Loader2 } from "lucide-react"
@@ -47,6 +47,11 @@ export function NewEstimateForm() {
   ])
   const [error, setError] = useState<string | null>(null)
   const [isPending, startTransition] = useTransition()
+  // 二重クリックや通信エラー後の再試行で同じ提出が重複しないよう、
+  // フォームが表示されている間は同じ冪等性キーを使い回す。
+  // 送信成功後は別画面へ遷移するため、ユーザーが明示的に行う再見積は
+  // フォームの再マウントにより新しいキーになり別操作として扱われる。
+  const idempotencyKeyRef = useRef<string>(crypto.randomUUID())
 
   const updateItem = (idx: number, field: keyof EstimateItemInput, value: string | number) => {
     setItems((prev) =>
@@ -132,6 +137,7 @@ export function NewEstimateForm() {
           description,
           notes: notes || undefined,
           validUntil: resolvedValidUntil,
+          idempotencyKey: idempotencyKeyRef.current,
         })
         toast.success("見積もりを作成しました。")
         router.push(`/craftsman/jobs/${requestId}`)

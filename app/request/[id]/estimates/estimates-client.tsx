@@ -29,6 +29,7 @@ import {
 } from "@/lib/demo-data"
 import { formatCurrency, formatDate } from "@/lib/utils"
 import type { DbEstimate, EstimateStatus } from "@/lib/types"
+import { isEstimateExpired } from "@/lib/types"
 import type { CraftsmanProfileWithUser } from "@/lib/craftsmen"
 
 export function EstimatesClient({ id }: { id: string }) {
@@ -243,27 +244,34 @@ export function RealEstimatesClient({
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {items.map(({ estimate, craftsman }) => (
-                    <TableRow key={estimate.id}>
-                      <TableCell className="font-medium">
-                        {craftsman?.userName ?? "不明"}
-                      </TableCell>
-                      <TableCell>{formatCurrency(estimate.total)}</TableCell>
-                      <TableCell>{formatDate(estimate.validUntil)}</TableCell>
-                      <TableCell>
-                        <Badge variant={realStatusBadgeVariant(estimate.status)}>
-                          {realStatusMap[estimate.status]}
-                        </Badge>
-                      </TableCell>
-                      <TableCell className="text-right">
-                        <Button size="sm" variant="outline" asChild>
-                          <Link href={`/request/${requestId}/estimates/${estimate.id}`}>
-                            詳細
-                          </Link>
-                        </Button>
-                      </TableCell>
-                    </TableRow>
-                  ))}
+                  {items.map(({ estimate, craftsman }) => {
+                    const expired = isEstimateExpired(estimate)
+                    return (
+                      <TableRow key={estimate.id}>
+                        <TableCell className="font-medium">
+                          {craftsman?.userName ?? "不明"}
+                        </TableCell>
+                        <TableCell>{formatCurrency(estimate.total)}</TableCell>
+                        <TableCell>{formatDate(estimate.validUntil)}</TableCell>
+                        <TableCell>
+                          <Badge
+                            variant={
+                              expired ? "destructive" : realStatusBadgeVariant(estimate.status)
+                            }
+                          >
+                            {expired ? "期限切れ" : realStatusMap[estimate.status]}
+                          </Badge>
+                        </TableCell>
+                        <TableCell className="text-right">
+                          <Button size="sm" variant="outline" asChild>
+                            <Link href={`/request/${requestId}/estimates/${estimate.id}`}>
+                              詳細
+                            </Link>
+                          </Button>
+                        </TableCell>
+                      </TableRow>
+                    )
+                  })}
                 </TableBody>
               </Table>
             </CardContent>

@@ -29,6 +29,7 @@ import {
 import { formatCurrency, formatDate } from "@/lib/utils"
 import { acceptEstimateAction, rejectEstimateAction } from "@/lib/estimates"
 import type { DbEstimate } from "@/lib/types"
+import { isEstimateExpired } from "@/lib/types"
 
 const statusLabel: Record<DbEstimate["status"], string> = {
   pending: "未回答",
@@ -68,6 +69,8 @@ export function RealEstimateDetailClient({
   const [error, setError] = useState<string | null>(null)
   // 承認・却下の連打を防ぐため、クリック済みかどうかをローカルでも保持する。
   const [actionTaken, setActionTaken] = useState(false)
+  // 期限切れは保存されたstatusではなくvalid_untilから算出し、一覧・承認処理と基準を揃える。
+  const expired = isEstimateExpired(estimate)
 
   function handleApprove() {
     if (isPending || actionTaken) return
@@ -109,8 +112,8 @@ export function RealEstimateDetailClient({
             <FileText className="h-5 w-5 text-primary" />
             <CardTitle className="font-serif">見積書</CardTitle>
           </div>
-          <Badge variant={statusBadgeVariant(estimate.status)}>
-            {statusLabel[estimate.status]}
+          <Badge variant={expired ? "destructive" : statusBadgeVariant(estimate.status)}>
+            {expired ? "期限切れ" : statusLabel[estimate.status]}
           </Badge>
         </CardHeader>
         <CardContent className="space-y-6">
@@ -222,7 +225,7 @@ export function RealEstimateDetailClient({
                   size="sm"
                   className="gap-1"
                   onClick={handleApprove}
-                  disabled={isPending || actionTaken}
+                  disabled={isPending || actionTaken || expired}
                 >
                   {isPending ? (
                     <Loader2 className="h-4 w-4 animate-spin" />
@@ -248,6 +251,11 @@ export function RealEstimateDetailClient({
               </>
             )}
           </div>
+          {canApprove && estimate.status === "pending" && expired && (
+            <p className="text-sm text-muted-foreground">
+              この見積もりは有効期限が切れているため承認できません。
+            </p>
+          )}
         </CardContent>
       </Card>
     </div>
