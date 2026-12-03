@@ -64,7 +64,7 @@ export async function createEstimate(
     description: input.description,
     notes: input.notes || null,
     valid_until: input.validUntil,
-    idempotency_key: input.idempotencyKey || null,
+    p_idempotency_key: input.idempotencyKey || null,
   })
 
   if (error) {
